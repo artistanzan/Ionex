@@ -3550,4 +3550,6 @@
     <string name="github_add_account">Add another GitHub account</string>
     <string name="github_remove_title">Remove @%1$s?</string>
     <string name="github_remove_text">Buddy will remove @%1$s and revoke its GitHub CLI OAuth token. Your other saved GitHub accounts will stay connected. If you use this same token elsewhere, it may stop working there too.</string>
+    <string name="github_copilot_busy">Finish or cancel the Copilot sign-in first, then change GitHub accounts.</string>
+    <string name="copilot_github_busy">Finish the GitHub account change first, then try Copilot again.</string>
 </resources>
