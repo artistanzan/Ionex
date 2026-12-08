@@ -44,7 +44,7 @@ final class GitHub {
         new Thread(() -> {
             try {
                 String out = Linux.exec(app, "command -v gh >/dev/null && gh auth status --hostname github.com --json hosts "
-                        + "--jq '[.hosts[\\"github.com\\"][] | {login, active}]' 2>/dev/null", 60);
+                        + "--jq '[.hosts[\"github.com\"][] | {login, active}]' 2>/dev/null", 60);
                 int marker = out.lastIndexOf("[exit ");
                 if (marker < 0 || !out.substring(marker).contains("[exit 0]")) {
                     accounts = Collections.emptyList();
