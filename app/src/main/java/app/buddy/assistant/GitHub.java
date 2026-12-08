@@ -114,6 +114,7 @@ final class GitHub {
                 changed();
                 setupGitIdentity(app);
                 step = Step.IDLE;
+                Account.COPILOT.refresh(app);
                 refresh(app);
             } catch (Exception e) {
                 if (step == Step.IDLE) return;
@@ -144,6 +145,10 @@ final class GitHub {
     static void signOut(Context c) {
         String active = login;
         if (validLogin(active)) removeAccount(c, active);
+    }
+
+    static boolean isBusy() {
+        return step == Step.INSTALLING || step == Step.WAITING || step == Step.FINISHING;
     }
 
     private static boolean validLogin(String user) {
@@ -200,17 +205,18 @@ final class GitHub {
      * falls back to the currently active gh account. This does not revoke the OAuth grant on GitHub.
      * Verify gh's active identity before changing Copilot's saved credentials.
      */
-    private static String copilotSyncCommand() {
-        // Require a valid gh status response before changing Copilot credentials. JSON mode exits zero
-        // for invalid tokens too; clear the stale Copilot login, then verify the selected gh identity.
+    static String copilotSyncCommand() {
+        // When a GitHub account is active, remove Copilot's higher-priority local login so it uses gh.
+        // If no GitHub account is selected, leave an independently saved Copilot login alone.
         return "status=$(gh auth status --hostname github.com --json hosts 2>/dev/null) || exit 1; "
                 + "active=$(printf '%s' \"$status\" | jq -r "
                 + "'[.hosts[\"github.com\"][]? | select(.active) | .login][0] // empty') || exit 1; "
+                + "if [ -n \"$active\" ]; then "
                 + "f=/root/.copilot/config.json; if [ -s \"$f\" ]; then "
                 + "sed '/^[[:space:]]*\\/\\//d' \"$f\" | jq 'del(.authTokens, .loggedInUsers, .lastLoggedInUser)' > \"$f.new\" "
                 + "|| { rm -f \"$f.new\"; exit 1; }; "
                 + "chmod 600 \"$f.new\" && mv \"$f.new\" \"$f\" || { rm -f \"$f.new\"; exit 1; }; fi; "
-                + "if [ -n \"$active\" ]; then actual=$(gh api user --jq .login 2>/dev/null) || exit 1; "
+                + "actual=$(gh api user --jq .login 2>/dev/null) || exit 1; "
                 + "[ \"$actual\" = \"$active\" ] || exit 1; fi";
     }
 
@@ -222,7 +228,6 @@ final class GitHub {
                 + "git config --global user.email \"$i+$l@users.noreply.github.com\" && "
                 + "git config --global init.defaultBranch main && " + copilotSyncCommand(), 60);
         if (!out.contains("[exit 0]")) throw new Exception(tail(out));
-        Account.COPILOT.refresh(c);
     }
 
     static synchronized void cancel() {
