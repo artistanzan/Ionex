@@ -189,7 +189,6 @@ final class GitHub {
                         + "else git config --global --unset credential.https://github.com.helper 2>/dev/null || true; "
                         + "git config --global --unset credential.https://gist.github.com.helper 2>/dev/null || true; fi && "
                         + copilotSyncCommand(), 90);
-;
                 }
                 if (!out.contains("[exit 0]")) throw new Exception(tail(out));
                 step = Step.IDLE;
