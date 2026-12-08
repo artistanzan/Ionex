@@ -180,13 +180,16 @@ final class GitHub {
      * Verify gh's active identity before changing Copilot's saved credentials.
      */
     private static String copilotSyncCommand() {
-        return "active=$(gh auth status --hostname github.com --json hosts --jq "
-                + "'[.hosts[\"github.com\"][] | select(.active) | .login][0] // empty' 2>/dev/null || true); "
-                + "if [ -n \"$active\" ]; then actual=$(gh api user --jq .login 2>/dev/null) || exit 1; "
-                + "[ \"$actual\" = \"$active\" ] || exit 1; fi; "
-                + "f=/root/.copilot/config.json; if [ -s \"$f\" ]; then "
-                + "sed '/^ *\\\\/\\\\//d' \"$f\" | jq 'del(.authTokens, .loggedInUsers, .lastLoggedInUser)' > \"$f.new\" "
-                + "&& chmod 600 \"$f.new\" && mv \"$f.new\" \"$f\" || exit 1; fi";
+        // A JSON response is required before changing Copilot's credentials. gh auth status with --json
+        // exits zero for invalid tokens too, so verify the active account with gh api user when one exists.
+        return "status=$(gh auth status --hostname github.com --json hosts 2>/dev/null) || exit 1; "
+                + "active=$(printf '%s' \\"$status\\" | jq -r "
+                + "'[.hosts[\\\\"github.com\\\\"][]? | select(.active) | .login][0] // empty') || exit 1; "
+                + "if [ -n \\"$active\\" ]; then actual=$(gh api user --jq .login 2>/dev/null) || exit 1; "
+                + "[ \\"$actual\\" = \\"$active\\" ] || exit 1; fi; "
+                + "f=/root/.copilot/config.json; if [ -s \\"$f\\" ]; then "
+                + "sed '/^ *\\\\/\\\\//d' \\"$f\\" | jq 'del(.authTokens, .loggedInUsers, .lastLoggedInUser)' > \\"$f.new\\" "
+                + "&& chmod 600 \\"$f.new\\" && mv \\"$f.new\\" \\"$f\\" || { rm -f \\"$f.new\\"; exit 1; }; fi";
     }
 
     private static void setupGitIdentity(Context c) throws Exception {
@@ -197,6 +200,7 @@ final class GitHub {
                 + "git config --global user.email \"$i+$l@users.noreply.github.com\" && "
                 + "git config --global init.defaultBranch main && " + copilotSyncCommand(), 60);
         if (!out.contains("[exit 0]")) throw new Exception(tail(out));
+        Account.COPILOT.refresh(c);
     }
 
     static synchronized void cancel() {
