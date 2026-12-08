@@ -673,14 +673,11 @@ final class Account {
                 } else if (copilot()) {
                     // signed in = its own saved login (with the account name), or the GitHub CLI's, which it uses too
                     String out = Linux.exec(app, "[ -x " + COPILOT_BIN + " ] || { echo NOTINSTALLED; exit 0; }; "
-                            + GitHub.copilotSyncCommand() + " || true; "
+                            + "sync=$(" + GitHub.copilotSyncCommand() + " 2>/dev/null) || sync=COPILOT_SYNC_FAILED; "
+                            + "case \"$sync\" in COPILOT_GH=*) echo \"$sync\";; COPILOT_NO_GH) "
                             + "u=$(sed '/^ *\\/\\//d' " + COPILOT_CONFIG + " 2>/dev/null | jq -r 'select((.authTokens // {}) | length > 0)"
                             + " | .lastLoggedInUser.login // .loggedInUsers[0].login // \"?\"' 2>/dev/null); "
-                            + "if [ -n \"$u\" ]; then echo COPILOT_SIGNED=$u; else "
-                            + "g=$(gh auth status --hostname github.com --json hosts --jq "
-                            + "'[.hosts[\"github.com\"][]? | select(.active) | .login][0] // empty' 2>/dev/null) && "
-                            + "if [ -n \"$g\" ]; then actual=$(gh api user --jq .login 2>/dev/null) && "
-                            + "[ \"$actual\" = \"$g\" ] && echo COPILOT_GH=$actual; fi; fi; "
+                            + "[ -n \"$u\" ] && echo COPILOT_SIGNED=$u;; esac; "
                             + "echo VER=$(" + COPILOT_BIN + " --version 2>/dev/null)", 60);
                     version = ver(out);
                     Matcher own = Pattern.compile("COPILOT_SIGNED=(\\S*)").matcher(out);
