@@ -3549,5 +3549,5 @@
     <string name="github_remove_account">Remove account</string>
     <string name="github_add_account">Add another GitHub account</string>
     <string name="github_remove_title">Remove @%1$s?</string>
-    <string name="github_remove_text">Only @%1$s will be signed out of Buddy. Your other GitHub accounts will stay connected.</string>
+    <string name="github_remove_text">Buddy will remove @%1$s and revoke its GitHub CLI OAuth token. Your other saved GitHub accounts will stay connected. If you use this same token elsewhere, it may stop working there too.</string>
 </resources>
