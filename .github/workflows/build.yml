@@ -66,14 +66,17 @@ jobs:
           fi
 
       - name: Verify installable GitHub APK signature
-        if: github.event_name != 'pull_request'
         run: |
-          if [[ -z "${BUDDY_KEYSTORE:-}" ]]; then
-            echo "::error::Release APK is unsigned. Configure BUDDY_KEYSTORE_BASE64 and BUDDY_KEYSTORE_PASSWORD repository Actions secrets, then rerun the build."
-            exit 1
-          fi
           export PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1):$PATH"
-          apk=$(find app/build/outputs/apk/github/release -name '*.apk' | head -1)
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            apk=$(find app/build/outputs/apk/github/debug -name '*.apk' | head -1)
+          else
+            if [[ -z "${BUDDY_KEYSTORE:-}" ]]; then
+              echo "::error::Release APK is unsigned. Configure BUDDY_KEYSTORE_BASE64 and BUDDY_KEYSTORE_PASSWORD repository Actions secrets, then rerun the build."
+              exit 1
+            fi
+            apk=$(find app/build/outputs/apk/github/release -name '*.apk' | head -1)
+          fi
           test -n "$apk"
           apksigner verify --verbose "$apk"
           apksigner verify --print-certs "$apk"
