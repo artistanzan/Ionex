@@ -672,13 +672,16 @@ final class Account {
                     }
                 } else if (copilot()) {
                     // signed in = its own saved login (with the account name), or the GitHub CLI's, which it uses too
-                    String out = Linux.exec(app, "[ -x " + COPILOT_BIN + " ] || { echo NOTINSTALLED; exit 0; }; "
+                    String out;
+                    synchronized (GitHub.COPILOT_SYNC_LOCK) {
+                        out = Linux.exec(app, "[ -x " + COPILOT_BIN + " ] || { echo NOTINSTALLED; exit 0; }; "
                             + "sync=$(" + GitHub.copilotSyncCommand() + " 2>/dev/null) || sync=COPILOT_SYNC_FAILED; "
                             + "case \"$sync\" in COPILOT_GH=*) echo \"$sync\";; COPILOT_NO_GH) "
                             + "u=$(sed '/^ *\\/\\//d' " + COPILOT_CONFIG + " 2>/dev/null | jq -r 'select((.authTokens // {}) | length > 0)"
                             + " | .lastLoggedInUser.login // .loggedInUsers[0].login // \"?\"' 2>/dev/null); "
                             + "[ -n \"$u\" ] && echo COPILOT_SIGNED=$u;; esac; "
                             + "echo VER=$(" + COPILOT_BIN + " --version 2>/dev/null)", 60);
+                    }
                     version = ver(out);
                     Matcher own = Pattern.compile("COPILOT_SIGNED=(\\S*)").matcher(out);
                     Matcher gh = Pattern.compile("COPILOT_GH=(\\S*)").matcher(out);
@@ -1102,7 +1105,10 @@ final class Account {
                     String selected = marker < 0 ? "" : active.substring(0, marker).trim();
                     if (marker >= 0 && active.substring(marker).contains("[exit 0]")
                             && selected.matches("[A-Za-z0-9-]+")) {
-                        String sync = Linux.exec(app, GitHub.copilotSyncCommand(), 60);
+                        String sync;
+                        synchronized (GitHub.COPILOT_SYNC_LOCK) {
+                            sync = Linux.exec(app, GitHub.copilotSyncCommand(), 60);
+                        }
                         if (!sync.contains("[exit 0]")) {
                             throw new IOException("The selected GitHub account could not be verified. Check Settings → GitHub.");
                         }
