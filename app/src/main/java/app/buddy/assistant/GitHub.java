@@ -154,14 +154,15 @@ final class GitHub {
             try {
                 String out = Linux.exec(app, command + " && "
                         + "if gh auth status --hostname github.com --json hosts --jq "
-                        + "'[.hosts[\"github.com\"][] | select(.active) | .login][0] // empty' | grep -q .; then "
+                        + "'[.hosts[\\\"github.com\\\"][] | select(.active) | .login][0] // empty' | grep -q .; then "
                         + "gh auth setup-git -h github.com && u=$(gh api user) && "
-                        + "l=$(echo \"$u\" | jq -r .login) && i=$(echo \"$u\" | jq -r .id) && "
-                        + "n=$(echo \"$u\" | jq -r '.name // .login') && "
-                        + "git config --global user.name \"$n\" && "
-                        + "git config --global user.email \"$i+$l@users.noreply.github.com\"; "
+                        + "l=$(echo \\"$u\\" | jq -r .login) && i=$(echo \\"$u\\" | jq -r .id) && "
+                        + "n=$(echo \\"$u\\" | jq -r '.name // .login') && "
+                        + "git config --global user.name \\"$n\\" && "
+                        + "git config --global user.email \\"$i+$l@users.noreply.github.com\\"; "
                         + "else git config --global --unset credential.https://github.com.helper 2>/dev/null || true; "
-                        + "git config --global --unset credential.https://gist.github.com.helper 2>/dev/null || true; fi", 90);
+                        + "git config --global --unset credential.https://gist.github.com.helper 2>/dev/null || true; fi && "
+                        + copilotSyncCommand(), 90);
                 if (!out.contains("[exit 0]")) throw new Exception(tail(out));
                 step = Step.IDLE;
                 refresh(app);
@@ -173,13 +174,28 @@ final class GitHub {
         }, threadName).start();
     }
 
+    /**
+     * Copilot CLI prefers its own saved OAuth token over gh. Remove only that local login so Copilot
+     * falls back to the currently active gh account. This does not revoke the OAuth grant on GitHub.
+     * Verify gh's active identity before changing Copilot's saved credentials.
+     */
+    private static String copilotSyncCommand() {
+        return "active=$(gh auth status --hostname github.com --json hosts --jq "
+                + "'[.hosts[\\\"github.com\\\"][] | select(.active) | .login][0] // empty' 2>/dev/null || true); "
+                + "if [ -n \\"$active\\" ]; then actual=$(gh api user --jq .login 2>/dev/null) || exit 1; "
+                + "[ \\"$actual\\" = \\"$active\\" ] || exit 1; fi; "
+                + "f=/root/.copilot/config.json; if [ -s \\"$f\\" ]; then "
+                + "sed '/^ *\\\\/\\\\//d' \\"$f\\" | jq 'del(.authTokens, .loggedInUsers, .lastLoggedInUser)' > \\"$f.new\\" "
+                + "&& chmod 600 \\"$f.new\\" && mv \\"$f.new\\" \\"$f\\" || exit 1; fi";
+    }
+
     private static void setupGitIdentity(Context c) throws Exception {
         String out = Linux.exec(c, "gh auth setup-git -h github.com && u=$(gh api user) && "
                 + "l=$(echo \"$u\" | jq -r .login) && i=$(echo \"$u\" | jq -r .id) && "
                 + "n=$(echo \"$u\" | jq -r '.name // .login') && "
                 + "git config --global user.name \"$n\" && "
                 + "git config --global user.email \"$i+$l@users.noreply.github.com\" && "
-                + "git config --global init.defaultBranch main", 60);
+                + "git config --global init.defaultBranch main && " + copilotSyncCommand(), 60);
         if (!out.contains("[exit 0]")) throw new Exception(tail(out));
     }
 
