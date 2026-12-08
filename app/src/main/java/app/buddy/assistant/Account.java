@@ -333,7 +333,7 @@ final class Account {
     /** Works out where things stand: installed? signed in? */
     void refresh(Context c) {
         app = c.getApplicationContext();
-        if (busy()) return;
+        if (busy() || copilot() && GitHub.isBusy()) return;
         refreshedAt = android.os.SystemClock.elapsedRealtime();
         final Context app = c.getApplicationContext();
         final long then;
@@ -673,6 +673,7 @@ final class Account {
                 } else if (copilot()) {
                     // signed in = its own saved login (with the account name), or the GitHub CLI's, which it uses too
                     String out = Linux.exec(app, "[ -x " + COPILOT_BIN + " ] || { echo NOTINSTALLED; exit 0; }; "
+                            + GitHub.copilotSyncCommand() + " || true; "
                             + "u=$(sed '/^ *\\/\\//d' " + COPILOT_CONFIG + " 2>/dev/null | jq -r 'select((.authTokens // {}) | length > 0)"
                             + " | .lastLoggedInUser.login // .loggedInUsers[0].login // \"?\"' 2>/dev/null); "
                             + "if [ -n \"$u\" ]; then echo COPILOT_SIGNED=$u; else "
@@ -1097,6 +1098,22 @@ final class Account {
             StringBuilder out = new StringBuilder();
             int exitCode = -1;
             try {
+                if (copilot()) {
+                    String active = Linux.exec(app, "gh auth status --hostname github.com --json hosts --jq "
+                            + "'[.hosts[\"github.com\"][]? | select(.active) | .login][0] // empty' 2>/dev/null", 30);
+                    int marker = active.lastIndexOf("[exit ");
+                    String selected = marker < 0 ? "" : active.substring(0, marker).trim();
+                    if (marker >= 0 && active.substring(marker).contains("[exit 0]")
+                            && selected.matches("[A-Za-z0-9-]+")) {
+                        String sync = Linux.exec(app, GitHub.copilotSyncCommand(), 60);
+                        if (!sync.contains("[exit 0]")) {
+                            throw new IOException("The selected GitHub account could not be verified. Check Settings → GitHub.");
+                        }
+                        step = Step.CHECKING;
+                        refresh(app);
+                        return;
+                    }
+                }
                 Process p = (claude()
                         ? Linux.builder(app, "/root/.local/bin/claude", "auth", "login", "--claudeai")
                         : agy() ? Linux.builder(app, "/bin/sh", "-c", "command -v script >/dev/null || " + Linux.apk(120) + "add -q util-linux-misc;"
