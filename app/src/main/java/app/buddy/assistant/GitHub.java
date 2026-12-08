@@ -206,9 +206,9 @@ final class GitHub {
      * Verify gh's active identity before changing Copilot's saved credentials.
      */
     static String copilotSyncCommand() {
-        // When a GitHub account is active, remove Copilot's higher-priority local login so it uses gh.
-        // If no GitHub account is selected, leave an independently saved Copilot login alone.
-        return "status=$(gh auth status --hostname github.com --json hosts 2>/dev/null) || exit 1; "
+        // Prefer the active GitHub CLI account. Keep a standalone Copilot login only when no gh account is active.
+        return "command -v gh >/dev/null 2>&1 || { echo COPILOT_NO_GH; exit 0; }; "
+                + "status=$(gh auth status --hostname github.com --json hosts 2>/dev/null) || exit 1; "
                 + "active=$(printf '%s' \"$status\" | jq -r "
                 + "'[.hosts[\"github.com\"][]? | select(.active) | .login][0] // empty') || exit 1; "
                 + "if [ -n \"$active\" ]; then "
@@ -217,7 +217,8 @@ final class GitHub {
                 + "|| { rm -f \"$f.new\"; exit 1; }; "
                 + "chmod 600 \"$f.new\" && mv \"$f.new\" \"$f\" || { rm -f \"$f.new\"; exit 1; }; fi; "
                 + "actual=$(gh api user --jq .login 2>/dev/null) || exit 1; "
-                + "[ \"$actual\" = \"$active\" ] || exit 1; fi";
+                + "[ \"$actual\" = \"$active\" ] || exit 1; echo COPILOT_GH=$actual; "
+                + "else echo COPILOT_NO_GH; fi";
     }
 
     private static void setupGitIdentity(Context c) throws Exception {
