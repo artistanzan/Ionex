@@ -676,9 +676,9 @@ final class Account {
                     String out = Linux.exec(app, "[ -x " + COPILOT_BIN + " ] || { echo NOTINSTALLED; exit 0; }; "
                             + "u=$(sed '/^ *\\/\\//d' " + COPILOT_CONFIG + " 2>/dev/null | jq -r 'select((.authTokens // {}) | length > 0)"
                             + " | .lastLoggedInUser.login // .loggedInUsers[0].login // \"?\"' 2>/dev/null); "
-                            + "if [ -n \\"$u\\" ]; then echo COPILOT_SIGNED=$u; else "
+                            + "if [ -n \"$u\" ]; then echo COPILOT_SIGNED=$u; else "
                             + "g=$(gh auth status --hostname github.com --json hosts --jq "
-                            + "'[.hosts[\\"github.com\\"][] | select(.active) | .login][0] // empty' 2>/dev/null); "
+                            + "'[.hosts[\"github.com\"][] | select(.active) | .login][0] // empty' 2>/dev/null); "
                             + "[ -n \"$g\" ] && echo COPILOT_GH=$g; fi; "
                             + "echo VER=$(" + COPILOT_BIN + " --version 2>/dev/null)", 60);
                     version = ver(out);
