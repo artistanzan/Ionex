@@ -75,6 +75,12 @@ final class GitHub {
     static synchronized void signIn(Context c) {
         if (step == Step.INSTALLING || step == Step.WAITING || step == Step.FINISHING) return;
         final Context app = c.getApplicationContext();
+        if (Account.COPILOT.busy()) {
+            error = app.getString(R.string.github_copilot_busy);
+            step = Step.ERROR;
+            changed();
+            return;
+        }
         step = Step.INSTALLING;
         code = "";
         error = "";
@@ -146,6 +152,12 @@ final class GitHub {
         final Context app = c.getApplicationContext();
         synchronized (GitHub.class) {
             if (step == Step.INSTALLING || step == Step.WAITING || step == Step.FINISHING) return;
+            if (Account.COPILOT.busy()) {
+                step = Step.ERROR;
+                error = app.getString(R.string.github_copilot_busy);
+                changed();
+                return;
+            }
             step = Step.FINISHING;
             error = "";
         }
