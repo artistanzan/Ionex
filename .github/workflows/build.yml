@@ -56,19 +56,49 @@ jobs:
       - name: Build release APKs (GitHub and F-Droid)
         env:
           BUDDY_KEYSTORE_PASSWORD: ${{ secrets.BUDDY_KEYSTORE_PASSWORD }}
-        run: ./gradlew --no-daemon assembleGithubRelease assembleFdroidRelease
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            # PR builds use Android's debug signing so the test APK is installable
+            # even when repository release-signing secrets are unavailable.
+            ./gradlew --no-daemon assembleGithubDebug assembleFdroidRelease
+          else
+            ./gradlew --no-daemon assembleGithubRelease assembleFdroidRelease
+          fi
+
+      - name: Verify installable GitHub APK signature
+        if: github.event_name != 'pull_request'
+        run: |
+          if [[ -z "${BUDDY_KEYSTORE:-}" ]]; then
+            echo "::error::Release APK is unsigned. Configure BUDDY_KEYSTORE_BASE64 and BUDDY_KEYSTORE_PASSWORD repository Actions secrets, then rerun the build."
+            exit 1
+          fi
+          export PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1):$PATH"
+          apk=$(find app/build/outputs/apk/github/release -name '*.apk' | head -1)
+          test -n "$apk"
+          apksigner verify --verbose "$apk"
+          apksigner verify --print-certs "$apk"
 
       - name: Collect APK
         run: |
           mkdir -p dist
-          apk=$(find app/build/outputs/apk/github/release -name '*.apk' | head -1)
-          cp "$apk" "dist/buddy-${GITHUB_REF_NAME//\//-}.apk"
-          # fixed name too, so releases/latest/download/buddy.apk always gets the newest version
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then cp "$apk" dist/buddy.apk; fi
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            apk=$(find app/build/outputs/apk/github/debug -name '*.apk' | head -1)
+            test -n "$apk"
+            cp "$apk" "dist/buddy-debug-${GITHUB_REF_NAME//\//-}.apk"
+          else
+            apk=$(find app/build/outputs/apk/github/release -name '*.apk' | head -1)
+            test -n "$apk"
+            cp "$apk" "dist/buddy-${GITHUB_REF_NAME//\//-}.apk"
+            # fixed name too, so releases/latest/download/buddy.apk always gets the newest version
+            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then cp "$apk" dist/buddy.apk; fi
+          fi
           fd=$(find app/build/outputs/apk/fdroid/release -name '*.apk' | head -1)
-          # named so nobody picks it by mistake: it doesn't update itself (F-Droid's Binaries line must match this name)
-          cp "$fd" "dist/fdroid-check-only-${GITHUB_REF_NAME//\//-}.apk"
-          echo "FDROID_APK=$PWD/dist/fdroid-check-only-${GITHUB_REF_NAME//\//-}.apk" >> "$GITHUB_ENV"
+          test -n "$fd"
+          # This unsigned APK is only for F-Droid reproducibility checks; never publish it as an installable artifact.
+          echo "FDROID_APK=$PWD/$fd" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_EVENT_NAME" != "pull_request" ]]; then
+            cp "$fd" "dist/fdroid-check-only-${GITHUB_REF_NAME//\//-}.apk"
+          fi
           ls -l dist
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
