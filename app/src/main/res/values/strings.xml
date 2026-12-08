@@ -2387,7 +2387,7 @@
     <string name="skills_bad_file">That\'s not a skill: it needs a SKILL.md with a name.</string>
     <string name="skills_slash_none">No skill by that name. Tap to add skills.</string>
     <string name="github_row_none">Let agents push to your repositories</string>
-    <string name="github_intro">Add GitHub accounts for Buddy's Linux tools. The active account is used for git, the GitHub CLI and Copilot CLI. Buddy sets git to the active account's name and noreply email.</string>
+    <string name="github_intro">Add GitHub accounts for Buddy\'s Linux tools. The active account is used for git, the GitHub CLI and Copilot CLI. Buddy sets git to the active account\'s name and noreply email.</string>
     <string name="github_risk">Agents in chats with Linux tools can then clone, commit and push with your account, and open issues and pull requests. They\'re told to ask you first before anything they push or post.</string>
     <string name="github_sign_in">Sign in with GitHub</string>
     <string name="github_installing">Installing git and the GitHub CLI…</string>
