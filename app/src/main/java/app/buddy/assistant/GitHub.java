@@ -165,13 +165,17 @@ final class GitHub {
         new Thread(() -> {
             try {
                 String out = Linux.exec(app, command + " && "
-                        + "if gh auth status --hostname github.com --json hosts --jq "
-                        + "'[.hosts[\\"github.com\\"][] | select(.active) | .login][0] // empty' | grep -q .; then "
-                        + "gh auth setup-git -h github.com && u=$(gh api user) && "
-                        + "l=$(echo \"$u\" | jq -r .login) && i=$(echo \"$u\" | jq -r .id) && "
-                        + "n=$(echo \"$u\" | jq -r '.name // .login') && "
-                        + "git config --global user.name \"$n\" && "
-                        + "git config --global user.email \"$i+$l@users.noreply.github.com\"; "
+                        + "active=$(gh auth status --hostname github.com --json hosts --jq "
+                        + "'[.hosts[\"github.com\"][]? | select(.active) | .login][0] // empty' 2>/dev/null || true); "
+                        + "if [ -n \"$active\" ]; then "
+                        + "gh auth setup-git -h github.com >/dev/null 2>&1 || true; "
+                        + "u=$(gh api user 2>/dev/null || true); l=$(printf '%s' \"$u\" | jq -r .login 2>/dev/null || true); "
+                        + "if [ -n \"$l\" ] && [ \"$l\" = \"$active\" ]; then "
+                        + "i=$(printf '%s' \"$u\" | jq -r .id); n=$(printf '%s' \"$u\" | jq -r '.name // .login'); "
+                        + "git config --global user.name \"$n\" || true; "
+                        + "git config --global user.email \"$i+$l@users.noreply.github.com\" || true; "
+                        + "else git config --global --unset credential.https://github.com.helper 2>/dev/null || true; "
+                        + "git config --global --unset credential.https://gist.github.com.helper 2>/dev/null || true; fi; "
                         + "else git config --global --unset credential.https://github.com.helper 2>/dev/null || true; "
                         + "git config --global --unset credential.https://gist.github.com.helper 2>/dev/null || true; fi && "
                         + copilotSyncCommand(), 90);
@@ -194,15 +198,16 @@ final class GitHub {
      */
     private static String copilotSyncCommand() {
         // Require a valid gh status response before changing Copilot credentials. JSON mode exits zero
-        // for invalid tokens too, so verify the active identity with gh api user when one exists.
+        // for invalid tokens too; clear the stale Copilot login, then verify the selected gh identity.
         return "status=$(gh auth status --hostname github.com --json hosts 2>/dev/null) || exit 1; "
                 + "active=$(printf '%s' \"$status\" | jq -r "
                 + "'[.hosts[\"github.com\"][]? | select(.active) | .login][0] // empty') || exit 1; "
-                + "if [ -n \"$active\" ]; then actual=$(gh api user --jq .login 2>/dev/null) || exit 1; "
-                + "[ \"$actual\" = \"$active\" ] || exit 1; fi; "
                 + "f=/root/.copilot/config.json; if [ -s \"$f\" ]; then "
                 + "sed '/^[[:space:]]*\\/\\//d' \"$f\" | jq 'del(.authTokens, .loggedInUsers, .lastLoggedInUser)' > \"$f.new\" "
-                + "&& chmod 600 \"$f.new\" && mv \"$f.new\" \"$f\" || { rm -f \"$f.new\"; exit 1; }; fi";
+                + "|| { rm -f \"$f.new\"; exit 1; }; "
+                + "chmod 600 \"$f.new\" && mv \"$f.new\" \"$f\" || { rm -f \"$f.new\"; exit 1; }; fi; "
+                + "if [ -n \"$active\" ]; then actual=$(gh api user --jq .login 2>/dev/null) || exit 1; "
+                + "[ \"$actual\" = \"$active\" ] || exit 1; fi";
     }
 
     private static void setupGitIdentity(Context c) throws Exception {
