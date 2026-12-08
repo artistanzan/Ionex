@@ -70,6 +70,7 @@ final class GitHub {
                 login = "";
             }
             changed();
+            Account.COPILOT.refresh(app);
         }, "github-status").start();
     }
 
