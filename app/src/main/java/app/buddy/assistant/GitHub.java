@@ -25,6 +25,7 @@ final class GitHub {
     private static Process process;
     private static Runnable listener;
     private static final Handler main = new Handler(Looper.getMainLooper());
+    static final Object COPILOT_SYNC_LOCK = new Object();
 
     private GitHub() { }
 
@@ -171,7 +172,9 @@ final class GitHub {
         changed();
         new Thread(() -> {
             try {
-                String out = Linux.exec(app, command + " && "
+                String out;
+                synchronized (COPILOT_SYNC_LOCK) {
+                    out = Linux.exec(app, command + " && "
                         + "active=$(gh auth status --hostname github.com --json hosts --jq "
                         + "'[.hosts[\"github.com\"][]? | select(.active) | .login][0] // empty' 2>/dev/null || true); "
                         + "if [ -n \"$active\" ]; then "
@@ -186,6 +189,8 @@ final class GitHub {
                         + "else git config --global --unset credential.https://github.com.helper 2>/dev/null || true; "
                         + "git config --global --unset credential.https://gist.github.com.helper 2>/dev/null || true; fi && "
                         + copilotSyncCommand(), 90);
+;
+                }
                 if (!out.contains("[exit 0]")) throw new Exception(tail(out));
                 step = Step.IDLE;
                 Account.COPILOT.refresh(app);
@@ -223,12 +228,15 @@ final class GitHub {
     }
 
     private static void setupGitIdentity(Context c) throws Exception {
-        String out = Linux.exec(c, "gh auth setup-git -h github.com && u=$(gh api user) && "
+        String out;
+        synchronized (COPILOT_SYNC_LOCK) {
+            out = Linux.exec(c, "gh auth setup-git -h github.com && u=$(gh api user) && "
                 + "l=$(echo \"$u\" | jq -r .login) && i=$(echo \"$u\" | jq -r .id) && "
                 + "n=$(echo \"$u\" | jq -r '.name // .login') && "
                 + "git config --global user.name \"$n\" && "
                 + "git config --global user.email \"$i+$l@users.noreply.github.com\" && "
                 + "git config --global init.defaultBranch main && " + copilotSyncCommand(), 60);
+        }
         if (!out.contains("[exit 0]")) throw new Exception(tail(out));
     }
 
