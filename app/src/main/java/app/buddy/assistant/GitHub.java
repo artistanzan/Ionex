@@ -201,9 +201,10 @@ final class GitHub {
     }
 
     /**
-     * Copilot CLI prefers its own saved OAuth token over gh. Remove only that local login so Copilot
-     * falls back to the currently active gh account. This does not revoke the OAuth grant on GitHub.
-     * Verify gh's active identity before changing Copilot's saved credentials.
+     * Copilot CLI prefers its own saved OAuth token over gh. When a GitHub account is active, remove
+     * only Copilot's local login so it falls back to that account; with no active gh account, preserve
+     * a standalone Copilot login. This never revokes Copilot's separate OAuth grant on GitHub.
+     * Report the gh account only after its identity is verified.
      */
     static String copilotSyncCommand() {
         // Prefer the active GitHub CLI account. Keep a standalone Copilot login only when no gh account is active.
