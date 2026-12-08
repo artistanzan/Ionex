@@ -3,33 +3,32 @@ package app.buddy.assistant;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * GitHub for the Linux tools (Settings → GitHub): installs git and the GitHub CLI in Buddy's Linux and signs gh in with
- * its own device flow (a one-time code the user enters on github.com), then sets git to the account's name and noreply
- * email. Agents with Linux tools can then clone, commit, push and open pull requests as the user.
- */
+/** GitHub for Buddy's Linux tools. GitHub CLI owns credentials and supports multiple accounts. */
 final class GitHub {
     enum Step { IDLE, INSTALLING, WAITING, FINISHING, ERROR }
 
     static volatile Step step = Step.IDLE;
-    /** The signed-in account's login, "" when signed out, null before the first check. */
+    /** The active account's login, "" when signed out, null before the first check. */
     static volatile String login;
+    static volatile List<String> accounts = Collections.emptyList();
     static volatile String code = "", error = "";
     private static Process process;
     private static Runnable listener;
     private static final Handler main = new Handler(Looper.getMainLooper());
 
-    private GitHub() {
-    }
+    private GitHub() { }
 
-    static void setListener(Runnable l) {
-        listener = l;
-    }
+    static void setListener(Runnable l) { listener = l; }
 
     private static void changed() {
         main.post(() -> {
@@ -38,20 +37,39 @@ final class GitHub {
         });
     }
 
-    /** Who gh is signed in as. */
+    /** Refresh the complete account list without exposing tokens to the Android layer. */
     static void refresh(Context c) {
         final Context app = c.getApplicationContext();
         new Thread(() -> {
             try {
-                String out = Linux.exec(app, "command -v gh >/dev/null && gh auth status -h github.com >/dev/null 2>&1 "
-                        + "&& gh api user -q .login 2>/dev/null", 40);
-                String first = out.split("\n")[0].trim();
-                login = out.contains("[exit 0]") && first.matches("[A-Za-z0-9-]+") ? first : "";
+                String out = Linux.exec(app, "command -v gh >/dev/null && gh auth status --hostname github.com --json hosts 2>/dev/null", 60);
+                int marker = out.lastIndexOf("[exit ");
+                if (marker < 0 || !out.substring(marker).contains("[exit 0]")) {
+                    accounts = Collections.emptyList();
+                    login = "";
+                } else {
+                    JSONObject hosts = new JSONObject(out.substring(0, marker).trim()).optJSONObject("hosts");
+                    JSONArray list = hosts == null ? null : hosts.optJSONArray("github.com");
+                    ArrayList<String> found = new ArrayList<>();
+                    String active = "";
+                    if (list != null) {
+                        for (int i = 0; i < list.length(); i++) {
+                            JSONObject item = list.optJSONObject(i);
+                            if (item == null) continue;
+                            String user = item.optString("login", "");
+                            if (user.matches("[A-Za-z0-9-]+") && !found.contains(user)) found.add(user);
+                            if (item.optBoolean("active", false)) active = user;
+                        }
+                    }
+                    accounts = Collections.unmodifiableList(found);
+                    login = active;
+                }
             } catch (Exception e) {
+                accounts = Collections.emptyList();
                 login = "";
             }
             changed();
-        }, "github").start();
+        }, "github-status").start();
     }
 
     static synchronized void signIn(Context c) {
@@ -63,14 +81,13 @@ final class GitHub {
         changed();
         new Thread(() -> {
             try {
-                String inst = Linux.exec(app, "command -v gh >/dev/null && command -v git >/dev/null || " + Linux.apk(240) + "add -q git github-cli 2>&1; "
+                String inst = Linux.exec(app, "command -v gh >/dev/null && command -v git >/dev/null || "
+                        + Linux.apk(240) + "add -q git github-cli 2>&1; "
                         + "command -v gh >/dev/null && echo HAVE_GH", 600);
                 if (!inst.contains("HAVE_GH")) throw new Exception(Linux.lockNote(app, tail(inst)));
                 Process p = Linux.builder(app, "/bin/sh", "-c",
                         "gh auth login --web -h github.com -p https --skip-ssh-key 2>&1").start();
-                synchronized (GitHub.class) {
-                    process = p;
-                }
+                synchronized (GitHub.class) { process = p; }
                 StringBuilder out = new StringBuilder();
                 Pattern codeRe = Pattern.compile("one-time code: ([A-Z0-9]{4}-[A-Z0-9]{4})");
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
@@ -85,15 +102,11 @@ final class GitHub {
                     }
                 }
                 int exit = p.waitFor();
-                if (step == Step.IDLE) return; // cancelled
+                if (step == Step.IDLE) return;
                 if (exit != 0) throw new Exception(tail(out.toString()));
                 step = Step.FINISHING;
                 changed();
-                // git pushes through gh's sign-in, as the account's name and its private noreply address
-                Linux.exec(app, "gh auth setup-git -h github.com; u=$(gh api user); "
-                        + "l=$(echo \"$u\" | jq -r .login); i=$(echo \"$u\" | jq -r .id); n=$(echo \"$u\" | jq -r '.name // .login'); "
-                        + "git config --global user.name \"$n\"; git config --global user.email \"$i+$l@users.noreply.github.com\"; "
-                        + "git config --global init.defaultBranch main", 60);
+                setupGitIdentity(app);
                 step = Step.IDLE;
                 refresh(app);
             } catch (Exception e) {
@@ -102,29 +115,78 @@ final class GitHub {
                 step = Step.ERROR;
                 changed();
             } finally {
-                synchronized (GitHub.class) {
-                    process = null;
-                }
+                synchronized (GitHub.class) { process = null; }
             }
         }, "github-login").start();
+    }
+
+    /** Switch gh and git's author identity together, so commits use the selected account. */
+    static void switchAccount(Context c, String user) {
+        if (!validLogin(user)) return;
+        runAccountChange(c, "gh auth switch --hostname github.com --user '" + user + "'", "github-switch");
+    }
+
+    /** Remove only the chosen login; other saved GitHub accounts remain connected. */
+    static void removeAccount(Context c, String user) {
+        if (!validLogin(user)) return;
+        runAccountChange(c, "gh auth logout --hostname github.com --user '" + user + "'", "github-remove");
+    }
+
+    /** Compatibility with the former single-account sign-out action. */
+    static void signOut(Context c) {
+        String active = login;
+        if (validLogin(active)) removeAccount(c, active);
+    }
+
+    private static boolean validLogin(String user) {
+        return user != null && user.matches("[A-Za-z0-9-]+");
+    }
+
+    private static void runAccountChange(Context c, String command, String threadName) {
+        final Context app = c.getApplicationContext();
+        synchronized (GitHub.class) {
+            if (step == Step.INSTALLING || step == Step.WAITING || step == Step.FINISHING) return;
+            step = Step.FINISHING;
+            error = "";
+        }
+        changed();
+        new Thread(() -> {
+            try {
+                String out = Linux.exec(app, command + " && "
+                        + "if gh auth status --hostname github.com --json hosts --jq "
+                        + "'[.hosts[\"github.com\"][] | select(.active) | .login][0] // empty' | grep -q .; then "
+                        + "gh auth setup-git -h github.com && u=$(gh api user) && "
+                        + "l=$(echo \"$u\" | jq -r .login) && i=$(echo \"$u\" | jq -r .id) && "
+                        + "n=$(echo \"$u\" | jq -r '.name // .login') && "
+                        + "git config --global user.name \"$n\" && "
+                        + "git config --global user.email \"$i+$l@users.noreply.github.com\"; "
+                        + "else git config --global --unset credential.https://github.com.helper 2>/dev/null || true; "
+                        + "git config --global --unset credential.https://gist.github.com.helper 2>/dev/null || true; fi", 90);
+                if (!out.contains("[exit 0]")) throw new Exception(tail(out));
+                step = Step.IDLE;
+                refresh(app);
+            } catch (Exception e) {
+                error = String.valueOf(e.getMessage());
+                step = Step.ERROR;
+                changed();
+            }
+        }, threadName).start();
+    }
+
+    private static void setupGitIdentity(Context c) throws Exception {
+        String out = Linux.exec(c, "gh auth setup-git -h github.com && u=$(gh api user) && "
+                + "l=$(echo \"$u\" | jq -r .login) && i=$(echo \"$u\" | jq -r .id) && "
+                + "n=$(echo \"$u\" | jq -r '.name // .login') && "
+                + "git config --global user.name \"$n\" && "
+                + "git config --global user.email \"$i+$l@users.noreply.github.com\" && "
+                + "git config --global init.defaultBranch main", 60);
+        if (!out.contains("[exit 0]")) throw new Exception(tail(out));
     }
 
     static synchronized void cancel() {
         step = Step.IDLE;
         if (process != null) process.destroy();
         changed();
-    }
-
-    static void signOut(Context c) {
-        final Context app = c.getApplicationContext();
-        new Thread(() -> {
-            try {
-                Linux.exec(app, "gh auth logout -h github.com 2>&1; git config --global --unset credential.https://github.com.helper; "
-                        + "git config --global --unset credential.https://gist.github.com.helper; true", 40);
-            } catch (Exception ignored) {
-            }
-            refresh(app);
-        }, "github").start();
     }
 
     private static String tail(String s) {

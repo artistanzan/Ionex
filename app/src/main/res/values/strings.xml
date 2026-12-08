@@ -3542,4 +3542,12 @@
     <string name="signin_vibe_account">Signed in with your Mistral account: Buddy got an API key for Vibe from it. What it costs depends on your plan at Mistral.</string>
     <string name="signin_key_saved_muse">Runs on the Meta API key you added.</string>
     <string name="signin_muse_account">Runs on your Meta account.</string>
+
+    <string name="github_accounts_heading">GitHub accounts</string>
+    <string name="github_active_account">Active account · used for git and GitHub CLI</string>
+    <string name="github_switch_account">Switch to this account</string>
+    <string name="github_remove_account">Remove account</string>
+    <string name="github_add_account">Add another GitHub account</string>
+    <string name="github_remove_title">Remove @%1$s?</string>
+    <string name="github_remove_text">Only @%1$s will be signed out of Buddy. Your other GitHub accounts will stay connected.</string>
 </resources>
