@@ -1058,17 +1058,42 @@ final class Account {
      *  API key for the account and saves it where a pasted one goes (useKey). */
     void startLogin(Context c, boolean onOtherDevice) {
         app = c.getApplicationContext();
-        synchronized (this) { // (one sign-in at a time: a second one would leave the first out of Cancel's reach)
-            if (busy() || login != null || pi() || opencode() && !signsInOpencode()) return;
-        }
         final Context app = c.getApplicationContext();
+        boolean reservedCopilotLogin = false;
+        if (copilot()) {
+            // Serialize Copilot login against GitHub account changes: otherwise a late Copilot login
+            // could save its own account after Buddy has switched the selected gh account.
+            synchronized (GitHub.class) {
+                if (GitHub.step == GitHub.Step.INSTALLING || GitHub.step == GitHub.Step.WAITING
+                        || GitHub.step == GitHub.Step.FINISHING) {
+                    set(Step.ERROR, app.getString(R.string.copilot_github_busy));
+                    return;
+                }
+                synchronized (this) {
+                    if (busy() || login != null) return;
+                }
+                url = null;
+                state = null;
+                userCode = null;
+                loginCancelled = false;
+                remote = true;
+                set(Step.WAITING_BROWSER, app.getString(R.string.signin_starting));
+                reservedCopilotLogin = true;
+            }
+        } else {
+            synchronized (this) { // (one sign-in at a time: a second one would leave the first out of Cancel's reach)
+                if (busy() || login != null || pi() || opencode() && !signsInOpencode()) return;
+            }
+        }
         if (opencode()) Prefs.setOpencodeFreeOnly(app, false); // (an account on its way: Auto keeps to marked-free models)
-        url = null;
-        state = null;
-        userCode = null;
-        loginCancelled = false;
-        remote = onOtherDevice || copilot();
-        set(Step.WAITING_BROWSER, app.getString(R.string.signin_starting));
+        if (!reservedCopilotLogin) {
+            url = null;
+            state = null;
+            userCode = null;
+            loginCancelled = false;
+            remote = onOtherDevice || copilot();
+            set(Step.WAITING_BROWSER, app.getString(R.string.signin_starting));
+        }
         new Thread(() -> {
             StringBuilder out = new StringBuilder();
             int exitCode = -1;
