@@ -120,6 +120,8 @@ final class GitHub {
                 error = String.valueOf(e.getMessage());
                 step = Step.ERROR;
                 changed();
+                Account.COPILOT.refresh(app);
+                refresh(app);
             } finally {
                 synchronized (GitHub.class) { process = null; }
             }
@@ -187,6 +189,8 @@ final class GitHub {
                 error = String.valueOf(e.getMessage());
                 step = Step.ERROR;
                 changed();
+                Account.COPILOT.refresh(app);
+                refresh(app);
             }
         }, threadName).start();
     }
