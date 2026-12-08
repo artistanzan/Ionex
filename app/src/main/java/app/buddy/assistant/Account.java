@@ -109,8 +109,7 @@ final class Account {
      * own sign-in. (For Pi, planIn says it has a provider of its own: a plan or a key it was signed in to.)
      */
     volatile boolean apiKey;
-    /** Copilot is signed in only through the GitHub CLI's login (Settings > GitHub), which it uses too: Buddy's
-     *  sign-out can't end that one. */
+    /** Copilot can use the active GitHub CLI account as its fallback; Buddy syncs it from Settings > GitHub. */
     volatile boolean viaGh;
     /** A failed install's own output, behind Details when detail says it in plain words ("" otherwise). */
     volatile String errorDetail = "";
@@ -334,7 +333,7 @@ final class Account {
     /** Works out where things stand: installed? signed in? */
     void refresh(Context c) {
         app = c.getApplicationContext();
-        if (busy()) return;
+        if (busy() || copilot() && GitHub.isBusy()) return;
         refreshedAt = android.os.SystemClock.elapsedRealtime();
         final Context app = c.getApplicationContext();
         final long then;
@@ -673,15 +672,21 @@ final class Account {
                     }
                 } else if (copilot()) {
                     // signed in = its own saved login (with the account name), or the GitHub CLI's, which it uses too
-                    String out = Linux.exec(app, "[ -x " + COPILOT_BIN + " ] || { echo NOTINSTALLED; exit 0; }; "
+                    String out;
+                    synchronized (GitHub.COPILOT_SYNC_LOCK) {
+                        out = Linux.exec(app, "[ -x " + COPILOT_BIN + " ] || { echo NOTINSTALLED; exit 0; }; "
+                            + "sync=$(" + GitHub.copilotSyncCommand() + " 2>/dev/null) || sync=COPILOT_SYNC_FAILED; "
+                            + "case \"$sync\" in COPILOT_GH=*) echo \"$sync\";; COPILOT_NO_GH) "
                             + "u=$(sed '/^ *\\/\\//d' " + COPILOT_CONFIG + " 2>/dev/null | jq -r 'select((.authTokens // {}) | length > 0)"
                             + " | .lastLoggedInUser.login // .loggedInUsers[0].login // \"?\"' 2>/dev/null); "
-                            + "if [ -n \"$u\" ]; then echo COPILOT_SIGNED=$u; elif grep -qs 'oauth_token:' " + GH_HOSTS + "; then "
-                            + "echo COPILOT_GH=$(sed -n 's/^ *user: *//p' " + GH_HOSTS + " | head -1); fi; "
+                            + "[ -n \"$u\" ] && echo COPILOT_SIGNED=$u;; esac; "
                             + "echo VER=$(" + COPILOT_BIN + " --version 2>/dev/null)", 60);
+                    }
                     version = ver(out);
                     Matcher own = Pattern.compile("COPILOT_SIGNED=(\\S*)").matcher(out);
                     Matcher gh = Pattern.compile("COPILOT_GH=(\\S*)").matcher(out);
+                    viaGh = false;
+                    email = "";
                     if (out.contains("NOTINSTALLED")) {
                         settle(then, Step.NEED_INSTALL, "");
                     } else if (own.find() || gh.find()) {
@@ -1053,21 +1058,65 @@ final class Account {
      *  API key for the account and saves it where a pasted one goes (useKey). */
     void startLogin(Context c, boolean onOtherDevice) {
         app = c.getApplicationContext();
-        synchronized (this) { // (one sign-in at a time: a second one would leave the first out of Cancel's reach)
-            if (busy() || login != null || pi() || opencode() && !signsInOpencode()) return;
-        }
         final Context app = c.getApplicationContext();
+        boolean reservedCopilotLogin = false;
+        if (copilot()) {
+            // Serialize Copilot login against GitHub account changes: otherwise a late Copilot login
+            // could save its own account after Buddy has switched the selected gh account.
+            synchronized (GitHub.class) {
+                if (GitHub.step == GitHub.Step.INSTALLING || GitHub.step == GitHub.Step.WAITING
+                        || GitHub.step == GitHub.Step.FINISHING) {
+                    set(Step.ERROR, app.getString(R.string.copilot_github_busy));
+                    return;
+                }
+                synchronized (this) {
+                    if (busy() || login != null) return;
+                }
+                url = null;
+                state = null;
+                userCode = null;
+                loginCancelled = false;
+                remote = true;
+                set(Step.WAITING_BROWSER, app.getString(R.string.signin_starting));
+                reservedCopilotLogin = true;
+            }
+        } else {
+            synchronized (this) { // (one sign-in at a time: a second one would leave the first out of Cancel's reach)
+                if (busy() || login != null || pi() || opencode() && !signsInOpencode()) return;
+            }
+        }
         if (opencode()) Prefs.setOpencodeFreeOnly(app, false); // (an account on its way: Auto keeps to marked-free models)
-        url = null;
-        state = null;
-        userCode = null;
-        loginCancelled = false;
-        remote = onOtherDevice || copilot();
-        set(Step.WAITING_BROWSER, app.getString(R.string.signin_starting));
+        if (!reservedCopilotLogin) {
+            url = null;
+            state = null;
+            userCode = null;
+            loginCancelled = false;
+            remote = onOtherDevice || copilot();
+            set(Step.WAITING_BROWSER, app.getString(R.string.signin_starting));
+        }
         new Thread(() -> {
             StringBuilder out = new StringBuilder();
             int exitCode = -1;
             try {
+                if (copilot()) {
+                    String active = Linux.exec(app, "gh auth status --hostname github.com --json hosts --jq "
+                            + "'[.hosts[\"github.com\"][]? | select(.active) | .login][0] // empty' 2>/dev/null", 30);
+                    int marker = active.lastIndexOf("[exit ");
+                    String selected = marker < 0 ? "" : active.substring(0, marker).trim();
+                    if (marker >= 0 && active.substring(marker).contains("[exit 0]")
+                            && selected.matches("[A-Za-z0-9-]+")) {
+                        String sync;
+                        synchronized (GitHub.COPILOT_SYNC_LOCK) {
+                            sync = Linux.exec(app, GitHub.copilotSyncCommand(), 60);
+                        }
+                        if (!sync.contains("[exit 0]")) {
+                            throw new IOException("The selected GitHub account could not be verified. Check Settings → GitHub.");
+                        }
+                        step = Step.CHECKING;
+                        refresh(app);
+                        return;
+                    }
+                }
                 Process p = (claude()
                         ? Linux.builder(app, "/root/.local/bin/claude", "auth", "login", "--claudeai")
                         : agy() ? Linux.builder(app, "/bin/sh", "-c", "command -v script >/dev/null || " + Linux.apk(120) + "add -q util-linux-misc;"

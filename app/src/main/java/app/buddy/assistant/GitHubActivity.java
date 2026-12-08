@@ -2,8 +2,6 @@ package app.buddy.assistant;
 
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.Intent;
-import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.widget.Button;
@@ -15,7 +13,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import static app.buddy.assistant.Ui.*;
 
-/** Settings → GitHub: sign the Linux tools' git and GitHub CLI in to the user's account (see GitHub). */
+/** Settings → GitHub: manage accounts available to Buddy's Linux git and GitHub CLI. */
 public class GitHubActivity extends Screen {
     private LinearLayout body;
     private String opened;
@@ -45,7 +43,7 @@ public class GitHubActivity extends Screen {
         frame.setBackgroundColor(BG);
         frame.setFitsSystemWindows(true);
         frame.addView(root);
-        setContentView(protect(frame)); // only the user signs in or out
+        setContentView(protect(frame));
     }
 
     @Override
@@ -72,8 +70,8 @@ public class GitHubActivity extends Screen {
         switch (GitHub.step) {
             case INSTALLING:
             case FINISHING:
-                body.addView(text(this, getString(GitHub.step == GitHub.Step.INSTALLING ? R.string.github_installing
-                        : R.string.github_finishing), 15, TEXT), gap(18));
+                body.addView(text(this, getString(GitHub.step == GitHub.Step.INSTALLING
+                        ? R.string.github_installing : R.string.github_finishing), 15, TEXT), gap(18));
                 body.addView(spinner(this, 22), gap(12));
                 return;
             case WAITING: {
@@ -88,7 +86,7 @@ public class GitHubActivity extends Screen {
                 Button cancel = button(this, getString(android.R.string.cancel), false);
                 cancel.setOnClickListener(v -> GitHub.cancel());
                 body.addView(cancel, big(8));
-                if (!GitHub.code.equals(opened)) { // the first time: the code is copied, and GitHub opens
+                if (!GitHub.code.equals(opened)) {
                     opened = GitHub.code;
                     openGitHub();
                 }
@@ -100,41 +98,53 @@ public class GitHubActivity extends Screen {
             default:
                 break;
         }
-        String login = GitHub.login;
-        if (login == null) {
+
+        if (GitHub.login == null) {
             body.addView(spinner(this, 22), gap(18));
             return;
         }
-        if (!login.isEmpty()) {
-            body.addView(title(this, getString(R.string.github_signed_in, login), 16), gap(18));
-            body.addView(text(this, getString(R.string.github_signed_in_info), 13, MUTED), gap(4));
-            Button out = button(this, getString(R.string.signin_sign_out), false);
-            out.setOnClickListener(v -> confirmSheet(this, getString(R.string.github_sign_out_title),
-                    getString(R.string.github_sign_out_text), getString(R.string.signin_sign_out), true,
-                    () -> {
-                        GitHub.login = null;
-                        GitHub.signOut(this);
-                        render();
-                    }));
-            body.addView(out, big(16));
-            return;
+        if (!GitHub.accounts.isEmpty()) {
+            body.addView(title(this, getString(R.string.github_accounts_heading), 16), gap(18));
+            for (String account : GitHub.accounts) {
+                boolean active = account.equals(GitHub.login);
+                body.addView(title(this, getString(R.string.github_signed_in, account), 15), gap(14));
+                if (active) {
+                    body.addView(text(this, getString(R.string.github_active_account), 13, MUTED), gap(3));
+                } else {
+                    Button use = button(this, getString(R.string.github_switch_account), true);
+                    use.setOnClickListener(v -> GitHub.switchAccount(this, account));
+                    body.addView(use, big(8));
+                }
+                Button remove = button(this, getString(R.string.github_remove_account), false);
+                remove.setOnClickListener(v -> confirmSheet(this,
+                        getString(R.string.github_remove_title, account),
+                        getString(R.string.github_remove_text, account),
+                        getString(R.string.github_remove_account), true,
+                        () -> GitHub.removeAccount(this, account)));
+                body.addView(remove, big(8));
+            }
+            body.addView(text(this, getString(R.string.github_signed_in_info), 13, MUTED), gap(18));
+        } else {
+            body.addView(warning(this, getString(R.string.github_risk)), gap(18));
         }
-        body.addView(warning(this, getString(R.string.github_risk)), gap(18));
-        Button in = button(this, getString(R.string.github_sign_in), true);
-        in.setOnClickListener(v -> GitHub.signIn(this));
-        body.addView(in, big(16));
+
+        Button add = button(this, getString(GitHub.accounts.isEmpty()
+                ? R.string.github_sign_in : R.string.github_add_account), true);
+        add.setOnClickListener(v -> GitHub.signIn(this));
+        body.addView(add, big(16));
     }
 
-    /** The code on the clipboard, and GitHub's page for it. */
+    /** The device code is copied and GitHub's approval page is opened. */
     private void openGitHub() {
         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         cm.setPrimaryClip(ClipData.newPlainText("GitHub code", GitHub.code));
         Toast.makeText(this, R.string.github_code_copied, Toast.LENGTH_SHORT).show();
-        openLink(this, "https://github.com/login/device"); // (no browser: the code stays on screen, for another device)
+        openLink(this, "https://github.com/login/device");
     }
 
     private LinearLayout.LayoutParams big(int top) {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(this, 52));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(this, 52));
         p.topMargin = dp(this, top);
         return p;
     }

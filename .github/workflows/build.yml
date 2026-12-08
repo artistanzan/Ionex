@@ -110,5 +110,16 @@ jobs:
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" native/build.sh
           env -u BUDDY_KEYSTORE ./gradlew --no-daemon assembleFdroidRelease
           unsigned=$(find app/build/outputs/apk/fdroid/release -name '*.apk' | head -1)
-          apksigcopier compare --unsigned "$FDROID_APK" "$unsigned"
-          echo "The F-Droid APK is reproducible"
+           if [[ -n "${BUDDY_KEYSTORE:-}" ]]; then
+             # With a release key, compare the unsigned payload after copying the published APK signature.
+             apksigcopier compare --unsigned "$FDROID_APK" "$unsigned"
+           else
+             # Without a release key both APKs are unsigned; compare the complete APK bytes directly.
+             if ! cmp -s "$FDROID_APK" "$unsigned"; then
+               echo "Unsigned F-Droid APKs differ; reproducibility check failed." >&2
+               sha256sum "$FDROID_APK" "$unsigned"
+               exit 1
+             fi
+             echo "Unsigned F-Droid APK is byte-for-byte reproducible (no release signing key configured)"
+           fi
+           echo "The F-Droid APK is reproducible"
