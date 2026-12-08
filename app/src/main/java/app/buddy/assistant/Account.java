@@ -109,8 +109,7 @@ final class Account {
      * own sign-in. (For Pi, planIn says it has a provider of its own: a plan or a key it was signed in to.)
      */
     volatile boolean apiKey;
-    /** Copilot is signed in only through the GitHub CLI's login (Settings > GitHub), which it uses too: Buddy's
-     *  sign-out can't end that one. */
+    /** Copilot can use the active GitHub CLI account as its fallback; Buddy syncs it from Settings > GitHub. */
     volatile boolean viaGh;
     /** A failed install's own output, behind Details when detail says it in plain words ("" otherwise). */
     volatile String errorDetail = "";
