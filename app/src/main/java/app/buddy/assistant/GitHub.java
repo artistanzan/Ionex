@@ -42,24 +42,24 @@ final class GitHub {
         final Context app = c.getApplicationContext();
         new Thread(() -> {
             try {
-                String out = Linux.exec(app, "command -v gh >/dev/null && gh auth status --hostname github.com --json hosts 2>/dev/null", 60);
+                String out = Linux.exec(app, "command -v gh >/dev/null && gh auth status --hostname github.com --json hosts "
+                        + "--jq '[.hosts[\\"github.com\\"][] | {login, active}]' 2>/dev/null", 60);
                 int marker = out.lastIndexOf("[exit ");
                 if (marker < 0 || !out.substring(marker).contains("[exit 0]")) {
                     accounts = Collections.emptyList();
                     login = "";
                 } else {
-                    JSONObject hosts = new JSONObject(out.substring(0, marker).trim()).optJSONObject("hosts");
-                    JSONArray list = hosts == null ? null : hosts.optJSONArray("github.com");
+                    // Ask gh/jq to return only public account identifiers and the active flag. Never
+                    // read credential/token fields into the Android process.
+                    JSONArray list = new JSONArray(out.substring(0, marker).trim());
                     ArrayList<String> found = new ArrayList<>();
                     String active = "";
-                    if (list != null) {
-                        for (int i = 0; i < list.length(); i++) {
-                            JSONObject item = list.optJSONObject(i);
-                            if (item == null) continue;
-                            String user = item.optString("login", "");
-                            if (user.matches("[A-Za-z0-9-]+") && !found.contains(user)) found.add(user);
-                            if (item.optBoolean("active", false)) active = user;
-                        }
+                    for (int i = 0; i < list.length(); i++) {
+                        JSONObject item = list.optJSONObject(i);
+                        if (item == null) continue;
+                        String user = item.optString("login", "");
+                        if (user.matches("[A-Za-z0-9-]+") && !found.contains(user)) found.add(user);
+                        if (item.optBoolean("active", false)) active = user;
                     }
                     accounts = Collections.unmodifiableList(found);
                     login = active;
