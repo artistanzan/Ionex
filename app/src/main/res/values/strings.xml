@@ -1123,7 +1123,7 @@
     <!-- %1$s = agent name (Claude Code or Codex). -->
     <string name="signin_agent_ready">%1$s is ready.</string>
     <!-- Copilot uses the active GitHub CLI account when no Copilot-specific login is saved. -->
-    <string name="signin_copilot_via_gh">Copilot uses the active GitHub account from Settings → GitHub. Switch accounts there to change Copilot; removing the last account signs Copilot out.</string>
+    <string name="signin_copilot_via_gh">Copilot uses the active GitHub account from Settings → GitHub. Switch accounts there to change Copilot. With no active GitHub account, Copilot can use its own saved login.</string>
     <!-- Button that closes the screen. -->
     <string name="signin_done">Done</string>
     <!-- Button, and the button of the confirmation sheet. -->
