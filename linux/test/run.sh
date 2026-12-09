@@ -259,5 +259,38 @@ muse_model muse-picked $'muse-spark-1.3\nmuse-wonder-1.0\n' muse-wonder-1.0 muse
 n=$((n + 1))
 if command -v javac >/dev/null && command -v java >/dev/null; then bash ../../tools/limits-test.sh || failed=$((failed + 1))
 else echo "skip limits-test (no JDK)"; fi
+# Copilot must use Buddy's selected gh account even when unrelated token variables are inherited.
+# Without a usable gh account, leave the user's normal Copilot credential sources untouched.
+mkdir -p "$H/.local/bin"
+cat > "$H/bin/gh" <<'EOF'
+#!/bin/sh
+[ -f "$HOME/gh-offline" ] && exit 1
+case "$1" in
+  auth) [ "$2" = status ] && exit 0 ;;
+  api) [ "$2" = user ] && { echo selected-account; exit 0; } ;;
+esac
+exit 1
+EOF
+chmod +x "$H/bin/gh"
+cat > "$H/.local/bin/copilot" <<'EOF'
+#!/bin/sh
+printf '%s|%s|%s\n' "${COPILOT_GITHUB_TOKEN-unset}" "${GH_TOKEN-unset}" "${GITHUB_TOKEN-unset}" > "$HOME/copilot-env"
+echo '{"type":"session.start","data":{"sessionId":"auth-test"}}'
+EOF
+chmod +x "$H/.local/bin/copilot"
+copilot_env_test() { # copilot_env_test <case> <expected env marker>
+  local got
+  rm -f "$H/gh-offline" "$H/copilot-env"
+  [ "$1" = fallback ] && : > "$H/gh-offline"
+  HOME=$H COPILOT_GITHUB_TOKEN=copilot-token GH_TOKEN=other-tool-token GITHUB_TOKEN=workflow-token \
+    BUDDY_TEST_EVENTS="$H/events-copilot-auth-$1" bash ../buddy-run test ask "copilot-auth-$1" copilot 0 hi >/dev/null 2>&1
+  got=$(cat "$H/copilot-env" 2>/dev/null)
+  n=$((n + 1))
+  if [ "$got" = "$2" ]; then echo "ok   copilot-auth-$1"
+  else echo "FAIL copilot-auth-$1: got '$got', expected '$2'"; failed=$((failed + 1)); fi
+}
+copilot_env_test selected-gh 'unset|unset|unset'
+copilot_env_test fallback 'copilot-token|other-tool-token|workflow-token'
+
 echo "$n fixtures and runs, $failed failed"
 [ "$n" -gt 0 ] && [ "$failed" -eq 0 ]
