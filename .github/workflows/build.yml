@@ -57,9 +57,13 @@ jobs:
         env:
           BUDDY_KEYSTORE_PASSWORD: ${{ secrets.BUDDY_KEYSTORE_PASSWORD }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-            # PR builds use Android's debug signing so the test APK is installable
-            # even when repository release-signing secrets are unavailable.
+          if [[ "$GITHUB_REF" == refs/tags/v* && -z "${BUDDY_KEYSTORE:-}" ]]; then
+            echo "::error::A tagged release requires BUDDY_KEYSTORE_BASE64 and BUDDY_KEYSTORE_PASSWORD."
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" || -z "${BUDDY_KEYSTORE:-}" ]]; then
+            # Use the debug-signed, separate-package APK for PR/manual/main-branch testing
+            # when no release keystore is configured.
             ./gradlew --no-daemon assembleGithubDebug assembleFdroidRelease
           else
             ./gradlew --no-daemon assembleGithubRelease assembleFdroidRelease
@@ -68,23 +72,21 @@ jobs:
       - name: Verify installable GitHub APK signature
         run: |
           export PATH="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1):$PATH"
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" || -z "${BUDDY_KEYSTORE:-}" ]]; then
             apk=$(find app/build/outputs/apk/github/debug -name '*.apk' | head -1)
           else
-            if [[ -z "${BUDDY_KEYSTORE:-}" ]]; then
-              echo "::error::Release APK is unsigned. Configure BUDDY_KEYSTORE_BASE64 and BUDDY_KEYSTORE_PASSWORD repository Actions secrets, then rerun the build."
-              exit 1
-            fi
             apk=$(find app/build/outputs/apk/github/release -name '*.apk' | head -1)
           fi
           test -n "$apk"
+          zipalign -c -v 4 "$apk"
           apksigner verify --verbose "$apk"
           apksigner verify --print-certs "$apk"
+          aapt dump badging "$apk" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|native-code:)"
 
       - name: Collect APK
         run: |
           mkdir -p dist
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" || "$GITHUB_EVENT_NAME" == "workflow_dispatch" || -z "${BUDDY_KEYSTORE:-}" ]]; then
             apk=$(find app/build/outputs/apk/github/debug -name '*.apk' | head -1)
             test -n "$apk"
             cp "$apk" "dist/buddy-debug-${GITHUB_REF_NAME//\//-}.apk"
