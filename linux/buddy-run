@@ -1405,8 +1405,23 @@ run_copilot() {
   [ -n "${MODEL:-}" ] && args+=(--model "$MODEL")
   [ -n "${EFFORT:-}" ] && args+=(--reasoning-effort "$EFFORT")
   rm -f "$S/copilot-error"
-  cd "$CWD" && COPILOT_CUSTOM_INSTRUCTIONS_DIRS=$c/instructions COPILOT_SKILLS_DIRS=$HOME/.agents/skills \
-    "$COPILOT" "${args[@]}" </dev/null 2>"$S/last-error.log"
+  # When a GitHub CLI account is selected in Buddy, make Copilot use that account's gh token.
+  # Copilot checks environment tokens before its stored login and gh fallback; unrelated GH_TOKEN
+  # values (for example, ones configured for another tool) must not silently override the selected
+  # Buddy account. If no gh account is available, preserve the user's normal Copilot credentials.
+  local use_gh_auth=0
+  if command -v gh >/dev/null 2>&1 \
+      && env -u GH_TOKEN -u GITHUB_TOKEN gh auth status --hostname github.com >/dev/null 2>&1 \
+      && env -u GH_TOKEN -u GITHUB_TOKEN gh api user --jq .login >/dev/null 2>&1; then
+    use_gh_auth=1
+  fi
+  if [ "$use_gh_auth" = 1 ]; then
+    cd "$CWD" && COPILOT_CUSTOM_INSTRUCTIONS_DIRS=$c/instructions COPILOT_SKILLS_DIRS=$HOME/.agents/skills \
+      env -u COPILOT_GITHUB_TOKEN -u GH_TOKEN -u GITHUB_TOKEN "$COPILOT" "${args[@]}" </dev/null 2>"$S/last-error.log"
+  else
+    cd "$CWD" && COPILOT_CUSTOM_INSTRUCTIONS_DIRS=$c/instructions COPILOT_SKILLS_DIRS=$HOME/.agents/skills \
+      "$COPILOT" "${args[@]}" </dev/null 2>"$S/last-error.log"
+  fi
 }
 
 # Translate Copilot's JSONL events into the Claude Code stream format. Text comes whole (assistant.message, its
