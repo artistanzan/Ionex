@@ -1415,12 +1415,13 @@ run_copilot() {
       && env -u GH_TOKEN -u GITHUB_TOKEN gh api user --jq .login >/dev/null 2>&1; then
     use_gh_auth=1
   fi
-  cd "$CWD" && COPILOT_CUSTOM_INSTRUCTIONS_DIRS=$c/instructions COPILOT_SKILLS_DIRS=$HOME/.agents/skills \
-    if [ "$use_gh_auth" = 1 ]; then
+  if [ "$use_gh_auth" = 1 ]; then
+    cd "$CWD" && COPILOT_CUSTOM_INSTRUCTIONS_DIRS=$c/instructions COPILOT_SKILLS_DIRS=$HOME/.agents/skills \
       env -u COPILOT_GITHUB_TOKEN -u GH_TOKEN -u GITHUB_TOKEN "$COPILOT" "${args[@]}" </dev/null 2>"$S/last-error.log"
-    else
+  else
+    cd "$CWD" && COPILOT_CUSTOM_INSTRUCTIONS_DIRS=$c/instructions COPILOT_SKILLS_DIRS=$HOME/.agents/skills \
       "$COPILOT" "${args[@]}" </dev/null 2>"$S/last-error.log"
-    fi
+  fi
 }
 
 # Translate Copilot's JSONL events into the Claude Code stream format. Text comes whole (assistant.message, its
