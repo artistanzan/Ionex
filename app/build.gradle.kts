@@ -55,6 +55,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Keep the test build alongside the official Buddy app. Its debug certificate
+            // cannot update the official release-signed package.
+            applicationIdSuffix = ".debug"
+        }
         release {
             isMinifyEnabled = false
             vcsInfo.include = false
